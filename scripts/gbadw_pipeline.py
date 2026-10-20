@@ -63,6 +63,14 @@ TED_LOOKBACK_DAYS = 150  # fenêtre de publication TED (le filtre "live" se fait
 
 HTTP = requests.Session()
 HTTP.headers["User-Agent"] = "Kribbl-GBADW/1.0"
+# Une connexion gardée ouverte pendant les minutes d'analyse Leman peut être fermée par Supabase :
+# le PATCH/POST suivant tombe alors en "Remote end closed connection". On rejoue la requête
+# (les écritures Supabase du pipeline sont idempotentes : PATCH is_live, upsert sur publication_number).
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+HTTP.mount("https://", HTTPAdapter(max_retries=Retry(
+    total=4, connect=4, read=4, other=4, status=3, backoff_factor=2,
+    status_forcelist=(502, 503, 504), allowed_methods=None, raise_on_status=False)))
 
 
 RUN_LOG = os.path.join(DATA_DIR, "gbadw_run.log")   # journal du run, joint à l'artifact
@@ -401,6 +409,7 @@ TED_CPVS = [
     "71311220", "71311230", "71311240", "71311300", "71320000", "71322000",
     "71400000", "71410000", "71420000",
     "71315300", "71315400", "71631000", "71631300",   # inspection et audit de bâtiments
+    "71315000", "71315200", "71318000", "71356000", "71356300", "71530000", "71621000",  # AMO, conseil et expertise technique
 ]
 TED_EUROPE_LOOKBACK_DAYS = 75   # piste "participation" : toute l'Europe, fenêtre plus courte
 TED_BASE_FIELDS = ["publication-number", "notice-title", "buyer-name", "buyer-country",
@@ -1080,6 +1089,22 @@ def _entries(sub, lines):
         lines.append("")
 
 
+def _num(v):
+    try:
+        return float(str(v).replace(" ", "").replace(",", "."))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def is_major(r):
+    """Gros projet : concours international, programme phare, gros budget ou grosse prime, acheteur national."""
+    t = normalize(f"{r.get('title', '')} {r.get('procedure_type', '')} {r.get('procedure', '')}")
+    b = normalize(str(r.get("buyer_name", "")))
+    return bool(hits(t, P.MAJOR_TITLE_TERMS) or hits(b, P.MAJOR_BUYERS)
+                or _num(r.get("budget_eur")) >= P.MAJOR_MIN_BUDGET_EUR
+                or _num(r.get("prize_eur")) >= P.MAJOR_MIN_PRIZE_EUR)
+
+
 def write_rundown(df):
     lines = [
         f"# Architecture tenders in France: {TODAY.strftime('%d %B %Y')}",
@@ -1101,6 +1126,7 @@ def write_rundown(df):
     core = rest[rest["fit"] != "PARTNER"]
     partner = rest[rest["fit"] == "PARTNER"]
     new = keep[keep["is_new"] == True]  # noqa: E712
+    major = keep[keep.apply(is_major, axis=1)]
     lines += [f"**{len(core)} core business** ({int((core['verdict'] == 'GO').sum())} GO, "
               f"{int((core['verdict'] == 'MAYBE').sum())} to study), **{len(partner)} with a partner**, "
               f"**{len(db)} design-and-build**. **{len(new)} new today.**", ""]
@@ -1119,6 +1145,11 @@ def write_rundown(df):
                      f"{str(r['buyer_name']).replace('|', '/')[:40]} | {_money(r.get('budget_eur')) or _s(r.get('estimated_budget'))[:20]} | "
                      f"{_s(r.get('procedure_type'))[:30]} |")
     lines.append("")
+
+    if not major.empty:
+        lines += [f"## Major projects ({len(major)})", "",
+                  "_International competitions, landmark programmes, big budgets or prizes: always shown first._", ""]
+        _entries(major.assign(_d=pd.to_datetime(major["deadline"], errors="coerce")).sort_values("_d"), lines)
 
     if not new.empty:
         lines += [f"## New today ({len(new)})", ""]

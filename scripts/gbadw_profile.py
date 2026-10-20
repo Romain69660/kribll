@@ -250,6 +250,14 @@ INSPECTION_TERMS = [
     "strategie patrimoniale", "strategie immobiliere", "plan pluriannuel de travaux",
     "plan pluriannuel d investissement", "carnet de sante", "visites periodiques",
     "visites techniques", "cotation de l etat", "connaissance du patrimoine",
+    # AMO sur un parc de bâtiments (ajout du 19/10/2026 : Var et Ville de Paris ratés car « AMO seule »)
+    "plan de renovation", "plans de renovation", "renovation des batiments", "renovation du patrimoine",
+    "gros entretien", "gros entretien renouvellement", "ger", "performance energetique des batiments",
+    "schema directeur immobilier et energetique", "sdie", "plan pluriannuel",
+    "diagnostics relatifs", "diagnostic des batiments", "diagnostics des batiments",
+    "accessibilite des equipements", "accessibilite des batiments", "accessibilite du patrimoine",
+    "mise en accessibilite", "conditions d accessibilite", "agenda d accessibilite programmee", "ad ap",
+    "expertise reglementaire et technique", "expertise technique des batiments",
 ]
 INSPECTION_CONTEXT = [
     "batiment", "batiments", "patrimoine bati", "patrimoine immobilier", "parc immobilier",
@@ -265,7 +273,7 @@ INSPECTION_EXCLUSIONS = [
     "du travail", "fiscal*", "comptable*", "financier*", "informatique", "logiciel", "arbres",
     "fourniture", "fournitures", "nettoyage", "coordination sps", "geotechni*", "topograph*",
 ]
-INSPECTION_CPV_PREFIXES = ("71315400", "71631300", "71315300", "71631000")
+INSPECTION_CPV_PREFIXES = ("71315400", "71631300", "71315300", "71631000", "71315200", "71356300", "71621000")
 
 # 2. Budgets participatifs et participation citoyenne, sur toute l'Europe
 #    (référence : Barakaldo, CPV 98300000-6). Termes sans accents, comme tout le préfiltre.
@@ -494,3 +502,18 @@ FEEDBACK_EXAMPLES = [
      "verdict": "MAYBE",
      "reason": "Bon programme santé, mais 4 EHPAD livrés de moins de 5 ans exigés : seulement avec une agence française spécialisée."},
 ]
+
+
+# ---------------------------------------------------------------------------
+# Gros projets : toujours mis en avant en tête du rundown, quel que soit le groupe
+# (ajout du 19/10/2026 : le concours du Musée-mémorial du terrorisme était dans le flux
+# depuis le 4/10 mais noyé parmi 190 avis « avec partenaire »).
+# ---------------------------------------------------------------------------
+MAJOR_TITLE_TERMS = [
+    "concours international", "international competition", "concurso internacional",
+    "musee", "memorial", "opera", "philharmonie", "auditorium", "aeroport", "aerogare",
+    "arena", "parc des expositions",
+]
+MAJOR_MIN_BUDGET_EUR = 10_000_000
+MAJOR_MIN_PRIZE_EUR = 40_000
+MAJOR_BUYERS = ["oppic", "epaurif", "solideo", "societe du grand paris", "grand paris amenagement", "sncf", "aeroports de paris"]
