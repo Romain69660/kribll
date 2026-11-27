@@ -8,7 +8,7 @@ on:
 jobs:
   run-pipeline:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
 
     env:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -17,6 +17,11 @@ jobs:
       GBADW_USER_ID: ${{ secrets.GBADW_USER_ID }}
       LEMAN_MODEL: ${{ vars.LEMAN_MODEL || 'gpt-4o' }}
       LEMAN_MODEL_LIGHT: ${{ vars.LEMAN_MODEL_LIGHT || 'gpt-4o-mini' }}
+      # Espagne : temps maximum de lecture de la plateforme espagnole par run (minutes),
+      # profondeur de la première lecture (jours), nouveaux avis analysés par Leman par run
+      ES_TIME_BUDGET_MIN: ${{ vars.ES_TIME_BUDGET_MIN || '60' }}
+      ES_LOOKBACK_DAYS: ${{ vars.ES_LOOKBACK_DAYS || '45' }}
+      ES_MAX_LEMAN: ${{ vars.ES_MAX_LEMAN || '300' }}
 
     steps:
       - name: Checkout repository
@@ -30,16 +35,36 @@ jobs:
       - name: Install dependencies
         run: pip install pandas openai requests
 
-      - name: GBADW pipeline (BOAMP + TED, préfiltre, Leman, Supabase)
+      # Mémoire du volet Espagne : où la lecture s'est arrêtée et avis ouverts déjà repérés
+      - name: Restore Spain state
+        uses: actions/cache/restore@v4
+        with:
+          path: data/es_state.json
+          key: es-state-${{ github.run_id }}
+          restore-keys: es-state-
+
+      - name: GBADW pipeline (France BOAMP + TED, Espagne PLACSP, préfiltre, Leman, Supabase)
         run: python scripts/gbadw_pipeline.py
+
+      - name: Save Spain state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/es_state.json
+          key: es-state-${{ github.run_id }}
+
+      - name: Assemble rundown (France / Espagne)
+        if: always()
+        run: |
+          mkdir -p rundown/France rundown/Espagne
+          cp data/gbadw_rundown.md data/gbadw_feed.csv data/gbadw_prefiltered.csv rundown/France/ 2>/dev/null || true
+          cp data/espagne/gbadw_rundown.md data/espagne/gbadw_feed.csv data/espagne/gbadw_prefiltered.csv rundown/Espagne/ 2>/dev/null || true
+          cp data/gbadw_run.log rundown/ 2>/dev/null || true
 
       - name: Récap et feed
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: gbadw-rundown
-          path: |
-            data/gbadw_rundown.md
-            data/gbadw_feed.csv
-            data/gbadw_prefiltered.csv
+          path: rundown/
           if-no-files-found: warn
