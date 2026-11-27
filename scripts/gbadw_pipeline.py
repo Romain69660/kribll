@@ -10,12 +10,16 @@ KRIBBL — Pipeline GBADW (mono-client GIL BARTOLOME ADW)
   4. Leman  : verdict GO / MAYBE / NO sur le texte complet de l'avis
   5. Sorties: data/gbadw_feed.csv, data/gbadw_rundown.md (récap pour Pablo),
               résumé GitHub Actions, upload Supabase
+  6. Espagne : gbadw_spain.py (Plataforma de Contratación del Sector Público), mêmes étapes,
+              sorties dans data/espagne/
 
 Usage local :
   python scripts/gbadw_pipeline.py                  # tout
   python scripts/gbadw_pipeline.py --no-ai          # préfiltre seulement
   python scripts/gbadw_pipeline.py --no-upload      # sans Supabase
   python scripts/gbadw_pipeline.py --source boamp   # une seule source
+  python scripts/gbadw_pipeline.py --source spain   # Espagne seulement
+  python scripts/gbadw_pipeline.py --no-spain       # France seulement
 
 Variables d'environnement :
   OPENAI_API_KEY   (requis sauf --no-ai)
@@ -1428,7 +1432,8 @@ def platform_upload(df):
     # tout ce qui n'est plus dans le run du jour n'est plus "live".
     # Garde-fou : si TED n'a pas été lu jusqu'au bout, ses avis restent en ligne tels quels,
     # sinon une simple coupure de TED ferait disparaître du site tous les avis européens.
-    scope = "is_live=eq.true" if TED_STATE["complete"] else "is_live=eq.true&source=eq.BOAMP"
+    # les avis espagnols (source PLACSP) sont gérés par gbadw_spain.py : on n'y touche pas ici
+    scope = "is_live=eq.true&source=neq.PLACSP" if TED_STATE["complete"] else "is_live=eq.true&source=eq.BOAMP"
     if not TED_STATE["complete"]:
         log("Plateforme : TED incomplet aujourd'hui, les avis TED déjà en ligne sont conservés")
     r = HTTP.patch(f"{url}/rest/v1/{PLATFORM_TABLE}?{scope}", headers={**headers, "Prefer": "return=minimal"},
@@ -1466,10 +1471,32 @@ def main():
     ap.add_argument("--no-ai", action="store_true")
     ap.add_argument("--no-upload", action="store_true")
     ap.add_argument("--no-cache", action="store_true", help="réanalyser tous les avis")
-    ap.add_argument("--source", choices=["all", "boamp", "ted"], default="all")
+    ap.add_argument("--source", choices=["all", "boamp", "ted", "spain"], default="all")
     ap.add_argument("--no-europe", action="store_true", help="ne pas chercher la piste participation hors de France")
+    ap.add_argument("--no-spain", action="store_true", help="ne pas lancer le volet Espagne (PLACSP)")
     args = ap.parse_args()
 
+    if args.source != "spain":
+        try:
+            main_france(args)
+        except SystemExit:
+            raise
+        except Exception as e:
+            log(f"Volet France interrompu : {e}")
+            if args.no_spain:
+                raise
+    # Volet Espagne : même pipeline, sorties dans data/espagne/. Une panne ici n'affecte jamais la France.
+    if not args.no_spain and args.source in ("all", "spain"):
+        try:
+            import gbadw_spain
+            gbadw_spain.run(sys.modules[__name__], args)
+        except Exception as e:
+            import traceback
+            log(f"Volet Espagne interrompu : {e}")
+            log(traceback.format_exc()[-1500:])
+
+
+def main_france(args):
     try:
         os.makedirs(DATA_DIR, exist_ok=True)
         open(RUN_LOG, "w").close()
