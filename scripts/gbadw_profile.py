@@ -517,3 +517,58 @@ MAJOR_TITLE_TERMS = [
 MAJOR_MIN_BUDGET_EUR = 10_000_000
 MAJOR_MIN_PRIZE_EUR = 40_000
 MAJOR_BUYERS = ["oppic", "epaurif", "solideo", "societe du grand paris", "grand paris amenagement", "sncf", "aeroports de paris"]
+
+
+# ===========================================================================
+# ESPAGNE (gbadw_spain.py) : Plataforma de Contratación del Sector Público
+# Termes normalisés (minuscules, sans accents). « * » = début de mot.
+# ===========================================================================
+
+# CPV d'architecture et de maîtrise d'oeuvre de bâtiment
+ES_ARCHITECTURE_CPV_PREFIXES = ("712", "7124", "7125", "71221", "71222", "71223")
+
+# Mission de conception ou de direction des travaux (espagnol, catalan, galicien, basque)
+ES_MISSION_TERMS = [
+    "redaccion de proyecto*", "redaccion del proyecto*", "redaccion de los proyectos", "proyecto basico",
+    "proyecto de ejecucion", "proyectos basico", "direccion facultativa", "direccion de obra*",
+    "direccion de las obras", "direccion de ejecucion", "arquitect*", "anteproyecto",
+    "concurso de proyectos", "asistencia tecnica a la direccion", "rehabilitacion integral",
+    "redaccio del projecte", "redaccio de projecte*", "redaccio del projecte basic", "projecte executiu",
+    "direccio d obra", "direccio de les obres", "direccio d obres", "direccio facultativa",
+    "redaccio dels projectes", "redaccio de projectes", "concurs de projectes", "arquitectura",
+    "redaccion do proxecto", "direccion de obra", "proiektua idazte*", "obra zuzendaritza*",
+]
+
+# Bâtiment : si un de ces mots est dans le titre, les exclusions ci-dessous ne s'appliquent pas
+ES_BUILDING_TERMS = [
+    "edifici*", "centro", "colegio", "escuela", "instituto", "universidad", "facultad",
+    "hospital", "centro de salud", "consultorio", "residencia", "vivienda*", "habitatge*", "estacion",
+    "aeropuerto", "terminal", "nave", "cocheras", "taller*", "museo", "biblioteca", "teatro", "auditorio",
+    "polideportivo", "pabellon", "piscina", "mercado", "ayuntamiento", "casa consistorial", "cuartel",
+    "comisaria", "juzgado", "guarderia", "escuela infantil", "centre", "escola", "biblioteca",
+]
+
+# Infrastructures et réseaux : hors cible (sauf bâtiment dans le titre)
+ES_TITLE_EXCLUSIONS = [
+    "carretera*", "camino*", "abastecimiento", "saneamiento", "depuradora", "edar", "etap", "alumbrado",
+    "colector*", "riego", "regadio", "presa*", "embalse", "cauce", "encauzamiento", "rio", "senda",
+    "pavimentacion", "asfaltado", "reurbanizacion", "urbanizacion", "calle", "calles", "travesia",
+    "plan general", "planeamiento", "catastro", "topografi*", "geotecni*", "forestal", "incendios forestales",
+    "fotovoltaic*", "red electrica", "red de agua", "sifon", "ozonizacion", "talud*", "autovia", "autopista",
+    "tasacion", "valoracion", "mantenimiento preventivo", "limpieza", "vigilancia", "seguridad privada",
+    "pumptrack", "via ferrea", "duplicacion de via", "arquitectura efimera", "arquitecturas de informacion",
+    "sistemas de informacion", "arquitectura de sistemas", "arquitectura tecnologica",
+]
+
+# Marché de travaux qui inclut la rédaction du projet (conception-réalisation)
+ES_DESIGN_BUILD_TERMS = [
+    "redaccion de proyecto", "redaccion del proyecto", "redaccion de proyecto y ejecucion",
+    "proyecto y ejecucion", "proyecto y obra", "redaccio del projecte i execucio",
+]
+
+# Cœur de métier : analysé avec le modèle principal de Leman
+ES_CORE_TERMS = [
+    "estacion", "estaciones", "aeropuerto", "terminal", "intercambiador", "apeadero", "cocheras", "taller*",
+    "nave", "naves", "base de mantenimiento", "mantenimiento ferroviario", "deposito de autobuses",
+    "hospital", "centro de salud", "consultorio", "centro sanitario", "residencia", "adif", "aena", "renfe",
+]
