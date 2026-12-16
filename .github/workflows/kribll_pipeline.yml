@@ -23,8 +23,8 @@ jobs:
       ES_LOOKBACK_DAYS: ${{ vars.ES_LOOKBACK_DAYS || '45' }}
       ES_MAX_LEMAN: ${{ vars.ES_MAX_LEMAN || '300' }}
       # Europe : fenêtre de publication TED (jours) et nouveaux avis analysés par Leman par run
-      EU_LOOKBACK_DAYS: ${{ vars.EU_LOOKBACK_DAYS || '60' }}
-      EU_MAX_LEMAN: ${{ vars.EU_MAX_LEMAN || '150' }}
+      EU_LOOKBACK_DAYS: ${{ vars.EU_LOOKBACK_DAYS || '30' }}
+      EU_MAX_LEMAN: ${{ vars.EU_MAX_LEMAN || '300' }}
 
     steps:
       - name: Checkout repository
