@@ -2,11 +2,13 @@
 KRIBBL — Volet Europe du pipeline GBADW (TED, tous pays hors France et Espagne)
 
 Appelé par gbadw_pipeline.py après les volets France et Espagne. Même logique, mêmes colonnes :
-  1. TED : avis encore ouverts (scope ACTIVE) publiés dans les EU_LOOKBACK_DAYS derniers jours,
-     CPV d'architecture et de conception. La France (fichier France) et l'Espagne (fichier Espagne)
-     sont retirées pour éviter les doublons.
+  1. TED : avis de mise en concurrence seulement (cn-standard, cn-social, cn-desg : pas d'attribution
+     ni de préinformation), publiés dans les EU_LOOKBACK_DAYS derniers jours, CPV d'architecture.
+     La France (fichier France) et l'Espagne (fichier Espagne) sont retirées pour éviter les doublons.
   2. Préfiltre : le même que pour la France (date limite, mission de conception, secteurs, typologies),
-     appliqué sur le titre traduit en français par TED.
+     appliqué sur le titre traduit en français par TED. En plus, une typologie est reconnue sur le titre
+     d'origine (mots-clés multilingues : Bahnhof, szpital, airport...), et les marchés de travaux
+     (catégorie TED « ... construction work ») sont classés en conception-réalisation.
   3. Leman : même analyse que pour la France, avec une consigne en plus : signaler les exigences
      locales bloquantes (licence d'architecte du pays, langue imposée, chiffre d'affaires minimum...).
      Les avis déjà analysés sont repris du cache data/eu_cache.json (conservé entre deux runs par
@@ -15,8 +17,8 @@ Appelé par gbadw_pipeline.py après les volets France et Espagne. Même logique
      Pas d'envoi vers Supabase : le volet Europe reste dans le rundown.
 
 Variables d'environnement :
-  EU_LOOKBACK_DAYS  fenêtre de publication TED (défaut 60 jours)
-  EU_MAX_LEMAN      nouveaux avis analysés par Leman par run (défaut 150)
+  EU_LOOKBACK_DAYS  fenêtre de publication TED (défaut 30 jours)
+  EU_MAX_LEMAN      nouveaux avis analysés par Leman par run (défaut 300)
 """
 
 import json
@@ -26,8 +28,8 @@ import pandas as pd
 
 import gbadw_profile as P
 
-EU_LOOKBACK_DAYS = int(os.environ.get("EU_LOOKBACK_DAYS", "60"))
-EU_MAX_LEMAN = int(os.environ.get("EU_MAX_LEMAN", "150"))
+EU_LOOKBACK_DAYS = int(os.environ.get("EU_LOOKBACK_DAYS", "30"))
+EU_MAX_LEMAN = int(os.environ.get("EU_MAX_LEMAN", "300"))
 
 # CPV de conception d'architecture uniquement (l'ingénierie, l'AMO et l'inspection restent dans le volet France)
 EU_CPVS = [
@@ -36,6 +38,112 @@ EU_CPVS = [
     "71251000", "71400000", "71410000", "71420000",
 ]
 EXCLUDED_COUNTRIES = {"FRA", "ESP"}   # déjà couverts par les fichiers France et Espagne
+
+# Avis de mise en concurrence uniquement (eForms) : avis de marché, régime assoupli, concours
+EU_NOTICE_TYPES = "notice-type IN (cn-standard cn-social cn-desg)"
+
+# Typologies reconnues sur le titre d'origine (toutes langues, texte normalisé sans accents).
+# Ordre = priorité : les secteurs coeur de métier d'abord.
+EU_TYPOLOGY_TERMS = {
+    "TRANSPORT": [
+        "railway station", "train station", "rail station", "metro station", "bus station", "bus terminal",
+        "railway", "airport", "terminal building", "transport hub", "mobility hub",
+        "bahnhof", "busbahnhof", "hauptbahnhof", "s bahn", "u bahn", "flughafen",
+        "treinstation", "spoorstation", "stationsgebied", "stationsomgeving", "spoorweg", "luchthaven", "dworzec", "lotnisko", "port lotniczy",
+        "stazione", "aeroporto", "estacao", "jernbanestasjon", "jarnvagsstation", "lufthavn", "flygplats",
+        "nadrazi", "letiste", "kolodvor", "zracna luka", "gelezinkelio", "oro uost", "tram", "metro",
+    ],
+    "MAINTENANCE": [
+        "depot", "maintenance centre", "maintenance center", "maintenance facility", "maintenance base",
+        "centre d entretien", "centre d exploitation", "centro di manutenzione", "onderhoudscentrum",
+        "betriebshof", "autobahnmeisterei", "strassenmeisterei", "bauhof", "werkstattgebaude",
+        "zajezdnia", "baza obslugi", "logistics centre", "logistics center", "logistikcenter",
+        "logistikzentrum", "lager og logistik", "warehouse", "industrial building",
+    ],
+    "HEALTH": [
+        "hospital", "klinikum", "klinik", "krankenhaus", "szpital", "ospedale", "ziekenhuis", "sygehus",
+        "sjukhus", "sykehus", "nemocnic", "bolnic", "ligonin", "spital", "hopital", "clinic", "psychiatr",
+        "nursing home", "care home", "pflegeheim", "seniorenheim", "health centre", "health center",
+        "gesundheitszentrum", "medical centre", "poliklinik", "rehabilit", "maregelvollzug", "massregelvollzug",
+        "dermatolog",
+    ],
+    "EDUCATION": [
+        "school", "schule", "schul", "kita", "kindertages", "kindergarten", "creche", "szkol", "przedszkol",
+        "scuola", "skole", "skola", "universit", "campus", "hochschule", "gymnasium", "mokykl", "darzel",
+        "vrtic", "osnovne skole", "lycee", "polo didattico", "school building", "business school",
+    ],
+    "HOUSING": [
+        "housing", "residential", "wohnanlage", "wohnungsbau", "wohnungen", "mieszkan", "woning",
+        "bolig", "bostad", "alloggi", "dwelling", "apartments",
+    ],
+    "SPORT": [
+        "sport", "swimming", "schwimm", "hallenbad", "sportbad", "stadium", "stadion", "arena",
+        "basen", "plywal", "zwembad", "turnhalle", "sporthalle", "dreifeld",
+    ],
+    "CULTURE": [
+        "museum", "muzeum", "museo", "theatre", "theater", "teatr", "teatro", "library", "bibliothek",
+        "bibliotek", "biblioteca", "concert", "kultur", "cultural", "kreativn", "community building",
+    ],
+    "PUBLIC_OFFICES": [
+        "town hall", "city hall", "rathaus", "office building", "burogebaude", "verwaltung", "administrat",
+        "administracin", "police", "polizei", "politie", "fire station", "feuerwache", "feuerwehr", "brandweer", "remiza", "courthouse", "gericht", "ministry", "headquarters",
+        "zentrale", "siedziba", "komenda", "kpp",
+    ],
+    "HERITAGE": [
+        "restoration", "restaurat", "restaurier", "restauro", "heritage", "denkmal", "historic", "zabytk", "castle", "schloss", "chateau", "monument",
+    ],
+    "URBAN_LANDSCAPE": [
+        "masterplan", "urban", "urbanist", "landscape", "freianlagen", "freiraum", "public space",
+        "stadtebau", "park",
+    ],
+    "COMMERCE_TOURISM": ["hotel", "tourism", "touris", "market hall", "shopping", "retail"],
+}
+
+# Mots courts comptés en mot entier ; tous les autres en début de mot (Kindertagesstätte, szkoły...)
+WHOLE_WORD = {"kita", "tram", "metro", "park", "arena", "kpp", "basen", "kultur"}
+EU_TYPOLOGY_PATTERNS = {typo: [t if t in WHOLE_WORD else t + "*" for t in terms]
+                        for typo, terms in EU_TYPOLOGY_TERMS.items()}
+
+# Catégorie TED d'un marché de travaux (deuxième partie du titre anglais)
+WORKS_CATEGORY = ("construction work", "works for", "building work", "construction of", "building construction")
+
+
+def eu_typology(G, row):
+    """Typologie lue sur le titre d'origine, puis (deux mots-clés au moins) sur la description."""
+    title_n = G.normalize(row.get("title_en_ted") or "")
+    text_n = G.normalize(str(row.get("full_text") or "")[:3000])
+    for typo, terms in EU_TYPOLOGY_PATTERNS.items():
+        if G.hits(title_n, terms):
+            return typo
+    for typo, terms in EU_TYPOLOGY_PATTERNS.items():
+        if len(G.hits(text_n, terms)) >= 2:
+            return typo
+    return ""
+
+
+def is_works(row):
+    """Marché de travaux d'après la catégorie TED (« Norway – Construction work – ... »)."""
+    parts = [s.strip().lower() for s in str(row.get("title_en_ted") or "").split(" – ")]
+    cat = parts[1] if len(parts) >= 3 else ""
+    if not cat or "service" in cat or "supervision" in cat:
+        return False
+    return any(w in cat for w in WORKS_CATEGORY)
+
+
+def fix_typology(G, df):
+    """Après Leman : une typologie « OTHER » prend la typologie reconnue, un marché de travaux devient
+    une conception-réalisation, un secteur coeur de métier passe du groupe partenaire au coeur."""
+    for i, r in df.iterrows():
+        typo = r.get("eu_typology") or ""
+        if (r.get("typology") in (None, "", "OTHER")) and typo and r.get("verdict") != "NO":
+            df.at[i, "typology"] = typo
+            if typo in P.CORE_SECTORS and r.get("fit") == "PARTNER":
+                df.at[i, "fit"] = "CORE"
+        if r.get("eu_works") and r.get("verdict") != "NO":
+            df.at[i, "contract_type"] = "DESIGN_BUILD"
+            if r.get("verdict") == "GO":
+                df.at[i, "verdict"] = "MAYBE"
+    return df
 
 COUNTRY_NAMES = {
     "AUT": "Austria", "BEL": "Belgium", "BGR": "Bulgaria", "HRV": "Croatia", "CYP": "Cyprus",
@@ -53,6 +161,9 @@ EU_NOTE = """
 
 === VOLET EUROPE (consigne prioritaire) ===
 Cet avis est publié hors de France, pays de l'acheteur : {country}.
+Titre d'origine (TED) : {title_en}
+Typologie probable d'après les mots-clés du titre : {hint}
+Marché de travaux d'après TED : {works} (si oui, c'est une conception-réalisation : contract_type DESIGN_BUILD).
 Ignore les règles d'éligibilité propres à la France. Juge l'intérêt de l'avis pour l'agence
 (typologie, taille, références demandées) comme pour un avis français.
 Dans blocking_points, signale toujours les exigences locales qui pourraient bloquer une agence espagnole :
@@ -80,6 +191,8 @@ def fetch(G):
     since = (G.TODAY - pd.Timedelta(days=EU_LOOKBACK_DAYS)).strftime("%Y%m%d")
     cpv_clause = f"classification-cpv IN ({' '.join(EU_CPVS)})"
     return G.ted_run([
+        f"{cpv_clause} AND {EU_NOTICE_TYPES} AND publication-date>={since} AND NOT buyer-country IN (FRA ESP)",
+        f"{cpv_clause} AND {EU_NOTICE_TYPES} AND publication-date>={since}",
         f"{cpv_clause} AND publication-date>={since} AND NOT buyer-country IN (FRA ESP)",
         f"{cpv_clause} AND publication-date>={since}",
     ], "TED Europe (architecture)", max_pages=40)
@@ -176,6 +289,19 @@ def run(G, args):
     for r in G.dedupe(rows):
         r["title"] = r["title_fr_ted"] or r["title"]
         ok, why, sector, score, matched, ctype = G.prefilter(r)
+        typo = eu_typology(G, r)
+        r["eu_typology"] = typo
+        r["eu_works"] = is_works(r)
+        # un secteur coeur de métier reconnu dans le titre d'origine est repêché
+        if not ok and why.startswith("hors cibles et") and typo in P.CORE_SECTORS:
+            ok, why, sector, score, matched, ctype = True, "ok (repêché, titre d'origine)", typo, 10, typo.lower(), G.contract_type_of(r)
+        if ok:
+            if typo and sector not in P.CORE_SECTORS + P.SPECIAL_TRACKS and (sector in ("", "OTHER") or typo in P.CORE_SECTORS):
+                sector = typo
+                if typo in P.CORE_SECTORS:
+                    score += 10
+            if r["eu_works"]:
+                ctype = "DESIGN_BUILD"
         reasons[why] = reasons.get(why, 0) + 1
         if ok:
             r.update({"sector": sector, "prefilter_score": score, "keywords": matched, "contract_type": ctype})
@@ -218,7 +344,11 @@ def run(G, args):
         analysed = todo
     elif todo:
         original_prompt = G.leman_prompt
-        G.leman_prompt = lambda row: original_prompt(row) + EU_NOTE.format(country=row.get("country") or "?")
+        G.leman_prompt = lambda row: original_prompt(row) + EU_NOTE.format(
+            country=row.get("country") or "?",
+            title_en=clean_title(row.get("title_en_ted") or ""),
+            hint=row.get("eu_typology") or "non reconnue",
+            works="oui" if row.get("eu_works") else "non")
         try:
             analysed = G.leman_run(todo, os.environ.get("LEMAN_MODEL", "gpt-4o"),
                                    os.environ.get("LEMAN_MODEL_LIGHT", "gpt-4o-mini"))
@@ -231,9 +361,13 @@ def run(G, args):
         r["first_seen"] = str(G.TODAY)
 
     df = pd.DataFrame(done + analysed)
-    for col in G.ANALYSIS_FIELDS + ["first_seen", "buyer_profile_uri", "dce_url", "country", "title_en_ted"]:
+    for col in G.ANALYSIS_FIELDS + ["first_seen", "buyer_profile_uri", "dce_url", "country", "title_en_ted",
+                                    "eu_typology", "eu_works"]:
         if col not in df.columns:
             df[col] = None
+    df = fix_typology(G, df)
+    _log(G, f"Europe typologies : {df['typology'].value_counts().to_dict()}")
+    _log(G, f"Europe conceptions-réalisations : {int((df['contract_type'] == 'DESIGN_BUILD').sum())}")
     df["is_new"] = (df["first_seen"].astype(str) == str(G.TODAY)) & (not first_run)
     df["relevance_score"] = pd.to_numeric(df["relevance_score"], errors="coerce").fillna(50)
     df["final_score"] = (df["relevance_score"]
