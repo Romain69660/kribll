@@ -12,6 +12,8 @@ KRIBBL — Pipeline GBADW (mono-client GIL BARTOLOME ADW)
               résumé GitHub Actions, upload Supabase
   6. Espagne : gbadw_spain.py (Plataforma de Contratación del Sector Público), mêmes étapes,
               sorties dans data/espagne/
+  7. Europe : gbadw_europe.py (TED, tous pays hors France et Espagne), mêmes étapes,
+              sorties dans data/europe/
 
 Usage local :
   python scripts/gbadw_pipeline.py                  # tout
@@ -19,7 +21,9 @@ Usage local :
   python scripts/gbadw_pipeline.py --no-upload      # sans Supabase
   python scripts/gbadw_pipeline.py --source boamp   # une seule source
   python scripts/gbadw_pipeline.py --source spain   # Espagne seulement
-  python scripts/gbadw_pipeline.py --no-spain       # France seulement
+  python scripts/gbadw_pipeline.py --no-spain       # sans l'Espagne
+  python scripts/gbadw_pipeline.py --source europe  # Europe seulement
+  python scripts/gbadw_pipeline.py --no-eu          # sans l'Europe
 
 Variables d'environnement :
   OPENAI_API_KEY   (requis sauf --no-ai)
@@ -1471,12 +1475,13 @@ def main():
     ap.add_argument("--no-ai", action="store_true")
     ap.add_argument("--no-upload", action="store_true")
     ap.add_argument("--no-cache", action="store_true", help="réanalyser tous les avis")
-    ap.add_argument("--source", choices=["all", "boamp", "ted", "spain"], default="all")
+    ap.add_argument("--source", choices=["all", "boamp", "ted", "spain", "europe"], default="all")
     ap.add_argument("--no-europe", action="store_true", help="ne pas chercher la piste participation hors de France")
     ap.add_argument("--no-spain", action="store_true", help="ne pas lancer le volet Espagne (PLACSP)")
+    ap.add_argument("--no-eu", action="store_true", help="ne pas lancer le volet Europe (TED hors France et Espagne)")
     args = ap.parse_args()
 
-    if args.source != "spain":
+    if args.source not in ("spain", "europe"):
         try:
             main_france(args)
         except SystemExit:
@@ -1493,6 +1498,15 @@ def main():
         except Exception as e:
             import traceback
             log(f"Volet Espagne interrompu : {e}")
+            log(traceback.format_exc()[-1500:])
+    # Volet Europe : TED hors France et Espagne, sorties dans data/europe/. Une panne ici n'affecte rien d'autre.
+    if not args.no_eu and args.source in ("all", "europe"):
+        try:
+            import gbadw_europe
+            gbadw_europe.run(sys.modules[__name__], args)
+        except Exception as e:
+            import traceback
+            log(f"Volet Europe interrompu : {e}")
             log(traceback.format_exc()[-1500:])
 
 
