@@ -77,7 +77,7 @@ jobs:
           mkdir -p rundown/France rundown/Espagne rundown/Europe
           cp data/gbadw_rundown.md data/gbadw_feed.csv data/gbadw_prefiltered.csv rundown/France/ 2>/dev/null || true
           cp data/espagne/gbadw_rundown.md data/espagne/gbadw_feed.csv data/espagne/gbadw_prefiltered.csv rundown/Espagne/ 2>/dev/null || true
-          cp data/europe/gbadw_rundown.md data/europe/gbadw_feed.csv data/europe/gbadw_prefiltered.csv rundown/Europe/ 2>/dev/null || true
+          cp data/europe/gbadw_rundown.md data/europe/gbadw_feed.csv data/europe/gbadw_prefiltered.csv data/europe/gbadw_rejected.csv rundown/Europe/ 2>/dev/null || true
           cp data/gbadw_run.log rundown/ 2>/dev/null || true
 
       - name: Récap et feed
