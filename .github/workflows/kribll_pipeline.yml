@@ -22,6 +22,9 @@ jobs:
       ES_TIME_BUDGET_MIN: ${{ vars.ES_TIME_BUDGET_MIN || '60' }}
       ES_LOOKBACK_DAYS: ${{ vars.ES_LOOKBACK_DAYS || '45' }}
       ES_MAX_LEMAN: ${{ vars.ES_MAX_LEMAN || '300' }}
+      # Europe : fenêtre de publication TED (jours) et nouveaux avis analysés par Leman par run
+      EU_LOOKBACK_DAYS: ${{ vars.EU_LOOKBACK_DAYS || '60' }}
+      EU_MAX_LEMAN: ${{ vars.EU_MAX_LEMAN || '150' }}
 
     steps:
       - name: Checkout repository
@@ -43,7 +46,15 @@ jobs:
           key: es-state-${{ github.run_id }}
           restore-keys: es-state-
 
-      - name: GBADW pipeline (France BOAMP + TED, Espagne PLACSP, préfiltre, Leman, Supabase)
+      # Mémoire du volet Europe : avis déjà analysés par Leman (pour ne pas les repayer)
+      - name: Restore Europe cache
+        uses: actions/cache/restore@v4
+        with:
+          path: data/eu_cache.json
+          key: eu-cache-${{ github.run_id }}
+          restore-keys: eu-cache-
+
+      - name: GBADW pipeline (France BOAMP + TED, Espagne PLACSP, Europe TED, préfiltre, Leman, Supabase)
         run: python scripts/gbadw_pipeline.py
 
       - name: Save Spain state
@@ -53,12 +64,20 @@ jobs:
           path: data/es_state.json
           key: es-state-${{ github.run_id }}
 
-      - name: Assemble rundown (France / Espagne)
+      - name: Save Europe cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/eu_cache.json
+          key: eu-cache-${{ github.run_id }}
+
+      - name: Assemble rundown (France / Espagne / Europe)
         if: always()
         run: |
-          mkdir -p rundown/France rundown/Espagne
+          mkdir -p rundown/France rundown/Espagne rundown/Europe
           cp data/gbadw_rundown.md data/gbadw_feed.csv data/gbadw_prefiltered.csv rundown/France/ 2>/dev/null || true
           cp data/espagne/gbadw_rundown.md data/espagne/gbadw_feed.csv data/espagne/gbadw_prefiltered.csv rundown/Espagne/ 2>/dev/null || true
+          cp data/europe/gbadw_rundown.md data/europe/gbadw_feed.csv data/europe/gbadw_prefiltered.csv rundown/Europe/ 2>/dev/null || true
           cp data/gbadw_run.log rundown/ 2>/dev/null || true
 
       - name: Récap et feed
