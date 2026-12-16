@@ -13,7 +13,11 @@ Appelé par gbadw_pipeline.py après les volets France et Espagne. Même logique
      locales bloquantes (licence d'architecte du pays, langue imposée, chiffre d'affaires minimum...).
      Les avis déjà analysés sont repris du cache data/eu_cache.json (conservé entre deux runs par
      le cache GitHub), pour ne payer l'analyse qu'une fois.
-  4. Sorties : data/europe/gbadw_feed.csv, gbadw_prefiltered.csv, gbadw_rundown.md.
+     Filet de sécurité : Leman ne peut pas dire « non » à un projet de bâtiment ni à un concours.
+     Seuls restent en « non » les avis clairement hors bâtiment (routes, ponts, réseaux, lots techniques
+     seuls, contrôle de chantier, énergie...). Les concours ne sont jamais écartés par le préfiltre.
+  4. Sorties : data/europe/gbadw_feed.csv, gbadw_prefiltered.csv, gbadw_rundown.md,
+     gbadw_rejected.csv (tous les avis écartés par le préfiltre, avec la raison, pour relecture).
      Pas d'envoi vers Supabase : le volet Europe reste dans le rundown.
 
 Variables d'environnement :
@@ -106,6 +110,109 @@ EU_TYPOLOGY_PATTERNS = {typo: [t if t in WHOLE_WORD else t + "*" for t in terms]
 
 # Catégorie TED d'un marché de travaux (deuxième partie du titre anglais)
 WORKS_CATEGORY = ("construction work", "works for", "building work", "construction of", "building construction")
+
+
+# Concours d'architecture (toutes langues) : jamais écartés
+CONTEST_TERMS = [
+    "concours d architecture*", "concours de projet*", "concours restreint*", "concours ouvert*", "concours d idees*",
+    "wettbewerb*", "concorso di progettazione*", "concorso di idee*", "bando di concorso*", "concorso internazionale*",
+    "concurso de concecao*", "concurso de ideias*", "concurso de projeto*", "concurso de arquitectura*",
+    "concurso de arquitetura*", "concurso publico internacional de concecao*", "konkurs architektoniczny*",
+    "konkurs na opracowanie koncepcji*", "projektni natjecaj*", "arhitektonski natjecaj*", "prijsvraag*",
+    "design contest*", "design competition*", "architectural competition*", "architecture competition*",
+    "arkitekttavling*", "projekttavling*", "arkitektkonkurranse*", "plan og designkonkurranse*",
+    "architektonicka soutez*", "soutez o navrh*", "tervpalyazat*", "projekto konkurs*", "architekturinis konkurs*",
+    "idejos konkurs*", "urbanistines idejos*",
+]
+
+# Avis clairement hors bâtiment : seuls ceux-là peuvent rester en « non »
+NON_BUILDING_CATEGORY = [
+    "supervision", "construction management", "project management", "surveying", "mapping",
+    "inspection and testing", "technical inspection", "building-inspection", "building inspection",
+    "bridge", "road", "pipeline", "sewer", "sewage", "railway construction", "railway engineering",
+    "intercity railway", "railway works", "civil engineering consultancy", "photovoltaic", "solar", "battery",
+    "heat pump", "electricity", "power", "substation", "wharf", "port management", "environmental monitoring",
+    "energy-efficiency consultancy", "energy and related", "health and safety", "database", "tomography",
+    "exhibition equipment", "furniture", "retail trade", "social work", "daycare services", "counselling",
+    "general management consultancy", "heating-system design", "mechanical and electrical",
+    "load-bearing structure", "traffic", "footpath", "waste", "water", "dam", "tunnel", "consultative engineering",
+    "technical planning", "engineering-design services for industrial", "construction consultancy",
+    "construction-site supervision", "construction-related services", "technical assistance", "draft plans",
+    "feasibility study", "rural areas", "pipeline-design", "parking lot", "fire-prevention installation",
+    "building installation", "construction works for power",
+]
+NON_BUILDING_TITLE = [
+    "tga*", "hls*", "elt*", "elektro*", "tragwerk*", "brandschutz*", "vermessung*", "sigeko*",
+    "bauuberwachung*", "bauoberleitung*", "projektsteuerung*", "nadzor*", "inzynier kontraktu*",
+    "inzyniera kontraktu*", "inspektor nadzoru*", "dozor*", "buvuzraudz*", "kanaliz*", "brucke*", "klaranlage*",
+    "fotowolta*", "fotovolta*", "drogi*", "droga*", "ulicy*", "ulic*", "most*", "tilt*", "silnic*",
+    "verkehrsanlagen*", "radweg*", "cyklostez*", "freianlagen*", "heizung*", "luftung*", "sanitar*",
+    "gebaudeautomation*", "rahmenvertrag ingenieur*", "monitoring*",
+]
+
+# Fragments repérés n'importe où dans le titre normalisé (mots composés allemands, langues baltes, slaves...)
+NON_BUILDING_SUBSTR = [
+    "brucke", " brug", " most ", "mostu", "tilt", "kanaliz", "klaranlage", "kv ", "fotowolt", "fotovolt",
+    "photovolt", "ricarica", "ladeinfra", "ladestation", "autoce", "gatv", " iela", "ielas", " ulic", " ul ",
+    "ulice", " droga", " drogi", " drog ", "silnic", " cest", "strassen", "hochwasser", "damm", "punktwolk",
+    "verkehrsnachfrag", "verkehrsanlag", " mkb", "naturvard", "markprojekt",
+    "hydrotech", "zbiornik", "retencj", "nawigac", "plavebni", "skrzyzowan", "villamos",
+    "circonvallazione", "tunnel", "galleri", "erschliessung", "lesnictw", "troksn", "bendrojo plano",
+    "kvartalo", "parkhaus", "parkovaci", "parking", "atkritum", "upravny vody", "uprava vody", "rail corridor",
+    " kolej", "wasserwirtschaft", "wasserversorg", "elektriz", "electrific", "wetland", "landfill", "deponie",
+    "baustellenlogist", "sicherheitsplan", "baukg", "sigeko", "bauleitung",
+    "freianlagen", "heckenstreifen", "mittelpark", "strand ", "radweg", "fussweg", "cyklo", "rower",
+    "rekonstrukce ul", "przebudowa ul", "termomodern", "warmepump", "heizung", "luftung", "ogrzewan",
+    "110 ", "linii napowietrz", "stacji 110", "ujecia wody", "instandhouden", "zabezpieczenie",
+    "infrastruttur", "punktwolken", "dokumentacji projektowo kosztorysowej dla urzadzen",
+]
+
+STATION_SUBSTR = [
+    "stacij", "stacija", "stacijas", "station", "nadrazi", "dworzec", "bahnhof", "stazion", "terminal",
+    "flughafen", "airport", "lotnisk", "letist", "remont", "werkstatt", "werkhof", "betriebshof", "depot",
+    "zajezdni", "dzelzcela pasazier", "pasazieru",
+]
+
+
+def is_contest(G, row):
+    if str(row.get("nature") or "").upper().startswith("CN-DESG"):
+        return True
+    t = G.normalize(clean_title(row.get("title_en_ted") or ""))
+    return bool(G.hits(t, CONTEST_TERMS))
+
+
+def is_non_building(G, row):
+    """Vrai si l'avis est clairement hors bâtiment (le « non » de Leman est alors gardé)."""
+    if is_contest(G, row):
+        return False
+    parts = [s.strip().lower() for s in str(row.get("title_en_ted") or "").split(" – ")]
+    cat = parts[1] if len(parts) >= 3 else ""
+    title_n = G.normalize(clean_title(row.get("title_en_ted") or row.get("title") or ""))
+    # une gare, un terminal ou un dépôt reste toujours à étudier
+    if any(f in title_n for f in STATION_SUBSTR):
+        return False
+    # catégorie TED : ignorée quand elle commence par « Architectural » (ex. « Architectural, engineering and surveying »)
+    if not cat.startswith("architect") and any(w in cat for w in NON_BUILDING_CATEGORY):
+        return True
+    if any(f in title_n for f in NON_BUILDING_SUBSTR):
+        return True
+    return bool(G.hits(title_n, NON_BUILDING_TITLE))
+
+
+def rescue_no(G, df):
+    """Leman ne peut pas dire « non » à un bâtiment ou à un concours : ces avis passent « à étudier »."""
+    df["rescued"] = False
+    for i, r in df.iterrows():
+        if r.get("verdict") != "NO" or is_non_building(G, r):
+            continue
+        def _s(v):
+            return "" if v is None or (isinstance(v, float) and pd.isna(v)) else str(v)
+        typo = _s(r.get("typology")) if _s(r.get("typology")) not in ("", "OTHER") else (_s(r.get("eu_typology")) or "OTHER")
+        df.at[i, "verdict"] = "MAYBE"
+        df.at[i, "typology"] = typo
+        df.at[i, "fit"] = "CORE" if typo in P.CORE_SECTORS else "PARTNER"
+        df.at[i, "rescued"] = True
+    return df
 
 
 def eu_typology(G, row):
@@ -285,7 +392,7 @@ def run(G, args):
     # En Europe, tous les CPV de conception d'architecture (dont les concours, 7123) valent mission d'architecte
     original_arch = P.ARCHITECTURE_CPV_PREFIXES
     P.ARCHITECTURE_CPV_PREFIXES = tuple(original_arch) + ("712",)
-    kept, reasons = [], {}
+    kept, reasons, rejected = [], {}, []
     for r in G.dedupe(rows):
         r["title"] = r["title_fr_ted"] or r["title"]
         ok, why, sector, score, matched, ctype = G.prefilter(r)
@@ -295,6 +402,14 @@ def run(G, args):
         # un secteur coeur de métier reconnu dans le titre d'origine est repêché
         if not ok and why.startswith("hors cibles et") and typo in P.CORE_SECTORS:
             ok, why, sector, score, matched, ctype = True, "ok (repêché, titre d'origine)", typo, 10, typo.lower(), G.contract_type_of(r)
+        # un concours n'est jamais écarté, sauf date limite passée ou trop proche
+        if not ok and "date limite" not in why and is_contest(G, r):
+            ok, why, sector, score, matched, ctype = True, "ok (concours, repêché)", typo or "OTHER", 15, "concours", "ARCHITECT_LED"
+        if not ok:
+            rejected.append({"reason": why, "deadline": r.get("deadline"), "country": r.get("country"),
+                             "title_en_ted": r.get("title_en_ted"), "nature": r.get("nature"),
+                             "procedure": r.get("procedure"), "cpv_code": r.get("cpv_code"),
+                             "buyer_name": r.get("buyer_name"), "url": r.get("url")})
         if ok:
             if typo and sector not in P.CORE_SECTORS + P.SPECIAL_TRACKS and (sector in ("", "OTHER") or typo in P.CORE_SECTORS):
                 sector = typo
@@ -307,6 +422,9 @@ def run(G, args):
             r.update({"sector": sector, "prefilter_score": score, "keywords": matched, "contract_type": ctype})
             kept.append(r)
     P.ARCHITECTURE_CPV_PREFIXES = original_arch
+    pd.DataFrame(rejected, columns=["reason", "deadline", "country", "title_en_ted", "nature", "procedure",
+                                    "cpv_code", "buyer_name", "url"]).sort_values(["reason", "deadline"]).to_csv(
+        os.path.join(out_dir, "gbadw_rejected.csv"), index=False, encoding="utf-8-sig")
     _log(G, "Préfiltre Europe :")
     for k, v in sorted(reasons.items(), key=lambda x: -x[1]):
         _log(G, f"  {v:>5}  {k}")
@@ -365,6 +483,8 @@ def run(G, args):
                                     "eu_typology", "eu_works"]:
         if col not in df.columns:
             df[col] = None
+    df = rescue_no(G, df)
+    _log(G, f"Europe : {int(df['rescued'].sum())} « non » de Leman repassés « à étudier » (bâtiment ou concours)")
     df = fix_typology(G, df)
     _log(G, f"Europe typologies : {df['typology'].value_counts().to_dict()}")
     _log(G, f"Europe conceptions-réalisations : {int((df['contract_type'] == 'DESIGN_BUILD').sum())}")
