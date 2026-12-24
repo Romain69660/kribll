@@ -3,7 +3,8 @@ KRIBBL — Pipeline GBADW (mono-client GIL BARTOLOME ADW)
 
 Étapes :
   1. BOAMP  : avis dont la date limite de réponse n'est pas passée
-  2. TED    : avis France, CPV de conception, date limite non passée
+  2. TED    : avis France, CPV de conception + CPV de bâtiments cibles (pour les
+              conceptions-réalisations et marchés globaux publiés en travaux), date limite non passée
   3. Préfiltre déterministe : live + mission de conception + secteur
      (transport / industriel et maintenance / santé) + type de contrat
      (la conception-réalisation est gardée mais marquée DESIGN-AND-BUILD)
@@ -48,6 +49,59 @@ import requests
 
 sys.path.insert(0, os.path.dirname(__file__))
 import gbadw_profile as P  # noqa: E402
+
+# ---------------------------------------------------------------------------
+# Correctifs du 24/12/2026 (ne pas rater les marchés menés par une entreprise)
+# Le cas d'école : Wissembourg / Lauterbourg (BOAMP 26-112482), marché global de
+# performance pour deux sites de maintenance de trains, publié en TRAVAUX (CPV 45213320),
+# sans "datelimitereponse" dans le BOAMP. Il était invisible à trois niveaux.
+# ---------------------------------------------------------------------------
+def _add(lst, extra):
+    for t in extra:
+        if t not in lst:
+            lst.append(t)
+
+_add(P.DESIGN_BUILD_TERMS, [
+    "conception realisation et maintenance", "conception realisation maintenance",
+    "conception construction maintenance", "conception realisation exploitation",
+    "marche de partenariat", "contrat de partenariat", "marche public global",
+])
+_add(P.TRANSPORT_TERMS, [
+    "remisage", "site de maintenance et de remisage", "sites de maintenance et de remisage",
+    "technicentre", "atelier ferroviaire", "ateliers ferroviaires", "materiel roulant",
+    "regiolis", "regio 2n", "regio2n", "ter", "rer", "transilien", "tgv", "train", "trains",
+])
+# SMR = site de maintenance et de remisage (ferroviaire), à ne pas confondre avec
+# SMR = soins médicaux et de réadaptation (santé) : on n'ajoute pas "smr" seul.
+
+P.CONTRACT_LABELS["DESIGN_BUILD"] = ("DESIGN-AND-BUILD: contractor leads. ACTION: propose GBADW as the "
+                                     "architect of a contractor's team (Bouygues, Léon Grosse, Demathieu Bard, NGE, Vinci, Eiffage)")
+
+for _ex in P.FEEDBACK_EXAMPLES:
+    if "site de maintenance et de remisage ferroviaire" in _ex.get("title", ""):
+        _ex["verdict"] = "MAYBE"
+        _ex["reason"] = ("Programme dans la cible (maintenance ferroviaire) mais équipe menée par une entreprise : "
+                         "à PROPOSER à une entreprise de construction, GBADW comme architecte de l'équipe "
+                         "(décision de Jaime, oct. et déc. 2026). Ne jamais classer NO pour ce seul motif.")
+P.FEEDBACK_EXAMPLES.append({
+    "title": "Conception réalisation et maintenance de sites de maintenance et de remisage à Wissembourg et Lauterbourg (SPL Grand Est Infrastructures)",
+    "contract_type": "DESIGN_BUILD",
+    "verdict": "MAYBE",
+    "reason": "Marché global de performance (dialogue compétitif, 75 M€) pour des ateliers de trains : cœur de cible "
+              "MAINTENANCE. Équipe menée par une entreprise : à proposer immédiatement aux entreprises du CRM.",
+})
+P.VERDICT_RULES += """
+
+MISE À JOUR (décembre 2026) : l'agence veut désormais être l'architecte des équipes menées par une
+entreprise (conception-réalisation, marché global de performance, CREM) dans ses cibles, en particulier
+les ateliers, sites de maintenance et de remisage (SMR ferroviaires), technicentres, dépôts et gares.
+- Ces avis sont MAYBE (jamais NO pour ce seul motif), contract_type DESIGN_BUILD, et blocking_points
+  doit dire : « à proposer à une entreprise de construction ».
+- Un marché publié comme marché de TRAVAUX peut contenir la conception : s'il dit « conception »,
+  « conception-réalisation » ou « marché global », c'est DESIGN_BUILD, pas « travaux seuls ».
+- « SMR » dans un contexte ferroviaire (remisage, rames, matériel roulant, TER) est un site de maintenance,
+  cible MAINTENANCE ou TRANSPORT, pas un établissement de santé.
+"""
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(BASE_DIR, "data")
@@ -162,6 +216,7 @@ def parse_date(value):
 # ===========================================================================
 
 BOAMP_FULLTEXT = ["maitrise", "architecte", "architecture", "concours", "conception",
+                  "realisation", "remisage", "technicentre", "marche global",
                   "inspection", "audit", "diagnostic", "patrimoine", "participatif", "participative", "concertation"]
 
 TEXT_KEYS = {
@@ -319,8 +374,12 @@ def donnees_first(raw, key_fragments):
 def boamp_fetch():
     since = TODAY.isoformat()
     text_clause = " OR ".join(f'"{t}"' for t in BOAMP_FULLTEXT)
-    where_full = f'datelimitereponse >= "{since}" AND ({text_clause})'
-    where_date = f'datelimitereponse >= "{since}"'
+    # Beaucoup d'avis européens (eForms) n'ont PAS de datelimitereponse : la date est dans
+    # les données (ParticipationRequestReceptionPeriod) et datefindiffusion la reprend.
+    # Sans cette clause, ~400 avis de maîtrise d'œuvre en cours étaient invisibles (24/12/2026).
+    live = f'(datelimitereponse >= "{since}" OR (datelimitereponse is null AND datefindiffusion >= "{since}"))'
+    where_full = f'{live} AND ({text_clause})'
+    where_date = live
 
     strategies = [
         ("export+fulltext", "export", where_full, None),
@@ -367,6 +426,39 @@ def boamp_fetch():
     return []
 
 
+def boamp_deadline(rec, raw_donnees):
+    """Date limite : champ BOAMP, sinon date des eForms (candidatures puis offres), sinon fin de diffusion."""
+    d = parse_date(rec.get("datelimitereponse"))
+    if d:
+        return str(d)
+    data = parse_json(raw_donnees)
+    found = []
+
+    def walk(obj, inside=False):
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                hot = inside or any(f in k for f in ("ParticipationRequestReceptionPeriod",
+                                                    "TenderSubmissionDeadlinePeriod",
+                                                    "DATE_RECEPT", "DateLimite", "DATE_LIMITE"))
+                if hot and isinstance(v, str):
+                    pd_ = parse_date(v[:10])
+                    if pd_:
+                        found.append(pd_)
+                walk(v, hot)
+        elif isinstance(obj, list):
+            for it in obj:
+                walk(it, inside)
+
+    walk(data)
+    future = sorted(x for x in found if x >= TODAY)
+    if future:
+        return str(future[0])
+    if found:
+        return "PAST"
+    d = parse_date(rec.get("datefindiffusion"))
+    return str(d) if d else ""
+
+
 def boamp_to_rows(records):
     rows = []
     for rec in records:
@@ -386,7 +478,7 @@ def boamp_to_rows(records):
             "title": str(rec.get("objet") or "").strip(),
             "buyer_name": str(rec.get("nomacheteur") or "").strip(),
             "publication_date": str(rec.get("dateparution") or "")[:10],
-            "deadline": str(parse_date(rec.get("datelimitereponse")) or ""),
+            "deadline": boamp_deadline(rec, raw_donnees),
             "nature": nature,
             "type_marche": type_marche,
             "procedure": str(rec.get("procedure_libelle") or rec.get("type_procedure") or ""),
@@ -418,6 +510,22 @@ TED_CPVS = [
     "71400000", "71410000", "71420000",
     "71315300", "71315400", "71631000", "71631300",   # inspection et audit de bâtiments
     "71315000", "71315200", "71318000", "71356000", "71356300", "71530000", "71621000",  # AMO, conseil et expertise technique
+]
+# Bâtiments des cibles : servent à attraper les conceptions-réalisations et marchés globaux
+# publiés comme marchés de travaux (ils ne portent alors aucun CPV 71). Le préfiltre ne garde
+# ces avis que s'ils contiennent la conception (DESIGN_BUILD).
+TED_DB_CPVS = [
+    "45213320",  # bâtiments ferroviaires (ateliers, SMR, technicentres)
+    "45213300",  # bâtiments liés au transport
+    "45213310", "45213311", "45213312", "45213313", "45213314", "45213315", "45213316",  # routier, gares routières, parkings
+    "45213321",  # gares
+    "45213322",  # terminaux routiers
+    "45213330", "45213331", "45213332", "45213333",  # aéroports
+    "45213340",  # bâtiments liés au transport par eau
+    "45213350",  # bâtiments liés à divers moyens de transport
+    "45213250", "45213251", "45213252",  # bâtiments industriels, unités industrielles, ateliers
+    "45215100", "45215140", "45215141", "45215142", "45215143", "45215144",  # santé, hôpitaux
+    "45216121", "45216122",  # casernes de pompiers, centres de secours
 ]
 TED_EUROPE_LOOKBACK_DAYS = 75   # piste "participation" : toute l'Europe, fenêtre plus courte
 TED_BASE_FIELDS = ["publication-number", "notice-title", "buyer-name", "buyer-country",
@@ -507,7 +615,7 @@ def ted_run(queries, label, max_pages=20):
 
 def ted_fetch():
     since = (TODAY - timedelta(days=TED_LOOKBACK_DAYS)).strftime("%Y%m%d")
-    cpv_clause = f"classification-cpv IN ({' '.join(TED_CPVS)})"
+    cpv_clause = f"classification-cpv IN ({' '.join(TED_CPVS + TED_DB_CPVS)})"
     notices = ted_run([
         f"buyer-country=FRA AND {cpv_clause} AND publication-date>={since}",
         f"place-of-performance=FRA AND {cpv_clause} AND publication-date>={since}",
@@ -679,8 +787,11 @@ def prefilter(row):
     # nature
     if any(f in row["nature"] for f in P.EXCLUDED_NATURE_FRAGMENTS):
         return False, f"nature {row['nature']}", "", 0, "", ""
-    if row["nature"].startswith(("CAN", "PIN", "VEAT")):  # TED : attribution / préinformation
+    if row["nature"].startswith(("CAN", "VEAT")):  # TED : attribution
         return False, f"type d'avis {row['nature']}", "", 0, "", ""
+    if row["nature"].startswith("PIN"):  # préinformation : gardée seulement dans le cœur de cible (signal amont)
+        if not hits(title_n, P.TRANSPORT_TERMS + ["atelier", "maintenance", "remisage", "technicentre", "depot"]):
+            return False, "préinformation hors cœur de cible", "", 0, "", ""
     if "FOURNITURES" in row["type_marche"] and "SERVICES" not in row["type_marche"]:
         return False, "marché de fournitures", "", 0, "", ""
 
@@ -710,8 +821,14 @@ def prefilter(row):
     # type de contrat : la conception-réalisation est gardée mais marquée
     ctype = contract_type_of(row)
 
-    # exclusions titre
+    # avis dont tous les CPV sont des travaux (45...) : gardés seulement s'ils contiennent la conception
+    if cpvs_row and all(c.startswith("45") for c in cpvs_row) and ctype != "DESIGN_BUILD":
+        return False, "travaux seuls (CPV 45)", "", 0, "", ""
+
+    # exclusions titre (« maintenance des… » ne tue pas un marché global conception-réalisation-maintenance)
     ex = hits(title_n, P.TITLE_EXCLUSIONS)
+    if ex and ctype == "DESIGN_BUILD":
+        ex = [x for x in ex if not x.startswith(("maintenance", "entretien", "contrat d entretien"))]
     if ex:
         return False, f"exclusion titre : {ex[0]}", "", 0, "", ""
     planning = hits(title_n, P.PLANNING_TERMS)
